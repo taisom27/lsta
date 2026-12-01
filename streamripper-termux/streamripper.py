@@ -113,8 +113,7 @@ def conectar(url, saltos=5):
     raise ConnectionError("demasiadas redirecciones")
 
 TIPOS_LISTA = ("audio/x-scpls", "audio/scpls", "audio/x-mpegurl", "audio/mpegurl")
-PISTAS_STREAM = re.compile(r"strm|stream|listen|icecast|shoutcast|\.pls|\.m3u|\.mp3|\.aac|:\d{4,5}/",
-                           re.I)
+PISTAS_STREAM = re.compile(r"strm|stream|listen|icecast|shoutcast|\.pls|\.m3u|\.mp3|\.aac", re.I)
 NO_STREAM = re.compile(r"\.(png|jpe?g|gif|svg|webp|ico|css|js|json|woff2?|ttf)(\?|$)", re.I)
 
 
@@ -149,7 +148,10 @@ def urls_de_pagina(texto, base):
     vistas, urls = set(), []
     for u in encontradas:
         u = u.rstrip(".,;")
-        if u in vistas or NO_STREAM.search(u) or not PISTAS_STREAM.search(u):
+        partes = urlsplit(u)
+        # un puerto raro en otro servidor (p. ej. :8000) suele ser un Shoutcast/Icecast
+        puerto_radio = partes.port and partes.netloc != urlsplit(base).netloc
+        if u in vistas or NO_STREAM.search(u) or not (PISTAS_STREAM.search(u) or puerto_radio):
             continue
         vistas.add(u)
         urls.append(u)
@@ -184,7 +186,10 @@ def resolver(url, profundidad=0):
         opciones = urls_de_lista(leer_cuerpo(sock))
         if not opciones:
             raise SystemExit(f"La lista {url} no contiene ninguna dirección.")
-        return resolver(opciones[0], profundidad + 1)
+        siguiente = opciones[0]
+        if re.search(r"\.(pls|m3u8?)(\?|$)", siguiente, re.I):
+            return resolver(siguiente, profundidad + 1)
+        return siguiente  # ya es el audio: no abrir una conexión de más
     if tipo.startswith("text/html"):
         print("Es una página web: busco las emisiones que contiene…")
         opciones = urls_de_pagina(leer_cuerpo(sock), url)
