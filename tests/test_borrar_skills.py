@@ -90,3 +90,15 @@ def test_vaciar(entorno):
     bs.main(["borrar", "s", "--si"])
     assert bs.main(["vaciar", "--si"]) == 0
     assert bs.en_papelera() == []
+
+
+def test_skills_de_cuenta_se_listan_pero_no_se_borran(entorno, capsys):
+    home, _ = entorno
+    d = crear_skill(home / "skills/synced/lote1", "photocraft")
+    bs.main(["listar"])
+    assert "photocraft" not in capsys.readouterr().out
+    bs.main(["listar", "--todas"])
+    assert "[cuenta] photocraft" in capsys.readouterr().out
+    assert bs.main(["borrar", "photocraft", "--si"]) == 1
+    assert "claude.ai" in capsys.readouterr().err
+    assert d.exists()

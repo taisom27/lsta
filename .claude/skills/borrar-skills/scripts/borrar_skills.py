@@ -7,7 +7,8 @@
 
 Las skills de plugins (~/.claude/plugins/) se muestran pero NO se borran aquí:
 pertenecen al plugin y se quitan con `claude plugin uninstall <plugin>@<marketplace>`.
-Las skills de la cuenta de claude.ai tampoco están en este ordenador.
+Las skills de la cuenta de claude.ai (~/.claude/skills/synced/) también se muestran
+pero no se borran: se sincronizan desde claude.ai y volverían; se quitan allí.
 
 Borrar no destruye nada: la carpeta se mueve a la papelera
 (~/.claude/papelera-skills/) y se puede recuperar con `restaurar`.
@@ -106,12 +107,20 @@ def skills_de_plugins() -> list[dict]:
     return resultado
 
 
+def skills_de_cuenta() -> list[dict]:
+    """Skills sincronizadas desde la cuenta de claude.ai (solo lectura)."""
+    resultado = []
+    for lote in sorted((claude_home() / "skills" / "synced").glob("*/")):
+        resultado += skills_en(lote, "cuenta")
+    return resultado
+
+
 def todas(incluir_plugins: bool = False) -> list[dict]:
     resultado = []
     for ambito, carpeta in carpetas_ambito().items():
         resultado += skills_en(carpeta, ambito)
     if incluir_plugins:
-        resultado += skills_de_plugins()
+        resultado += skills_de_cuenta() + skills_de_plugins()
     return resultado
 
 
@@ -129,14 +138,21 @@ def cmd_listar(args) -> int:
     for s in skills:
         print(f"[{s['ambito']}] {s['nombre']}\n    {corto(s['descripcion'])}\n    {s['ruta']}")
     if not args.todas:
-        print("\n(Usa --todas para ver también las skills de plugins, que no se borran desde aquí.)")
+        print("\n(Usa --todas para ver también las de tu cuenta de claude.ai y las de plugins, "
+              "que no se borran desde aquí.)")
     return 0
 
 
 def elegir(nombre: str, ambito: str | None) -> dict | None:
     candidatas = [s for s in todas() if s["nombre"] == nombre and (ambito is None or s["ambito"] == ambito)]
     if not candidatas:
-        if any(s["nombre"].split(":")[-1] == nombre for s in skills_de_plugins()):
+        if any(s["nombre"] == nombre for s in skills_de_cuenta()):
+            print(
+                f"'{nombre}' viene de tu cuenta de claude.ai: si la borro aquí vuelve a "
+                "sincronizarse. Quítala en claude.ai (ajustes de skills o el plugin que la instaló).",
+                file=sys.stderr,
+            )
+        elif any(s["nombre"].split(":")[-1] == nombre for s in skills_de_plugins()):
             print(
                 f"'{nombre}' es una skill de un plugin: no se borra suelta. "
                 "Quita el plugin con `claude plugin uninstall <plugin>@<marketplace>` "
@@ -268,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description="Lista, borra y restaura skills de Claude Code.")
     sub = p.add_subparsers(dest="comando", required=True)
     s = sub.add_parser("listar", help="lista las skills")
-    s.add_argument("--todas", action="store_true", help="incluye las de plugins (solo lectura)")
+    s.add_argument("--todas", action="store_true", help="incluye las de la cuenta y plugins (solo lectura)")
     s.set_defaults(func=cmd_listar)
     s = sub.add_parser("borrar", help="mueve una skill a la papelera")
     s.add_argument("nombre")
