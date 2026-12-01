@@ -36,7 +36,7 @@ cd ~/streamripper
 python streamripper.py
 ```
 
-- Parar: Ctrl+C (en el teclado de Termux: tecla CTRL y luego C). La canción a medias no se guarda.
+- Parar: escribe `q` y pulsa Enter (también vale Ctrl+C: en Termux, bajar volumen + c). La canción a medias no se guarda.
 - Otra carpeta: `python streamripper.py -o ~/storage/shared/Music/Radio`
 - Ordenar por fecha: `python streamripper.py --by date`
 - Otra emisora: `python streamripper.py http://direccion-de-la-emisora`

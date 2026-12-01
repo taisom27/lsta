@@ -10,7 +10,7 @@ Uso:
     python streamripper.py -o ~/storage/shared/Music/Radio
     python streamripper.py --by date            # carpetas por fecha
     python streamripper.py --buscar rnb         # buscar emisoras de un estilo y elegir
-Ctrl+C para parar (la canción a medias no se guarda).
+Para parar: escribe q y pulsa Enter (o Ctrl+C). La canción a medias no se guarda.
 """
 
 import argparse
@@ -21,7 +21,7 @@ import re
 import socket
 import ssl
 import sys
-import time
+import threading
 import urllib.request
 from urllib.parse import urlencode, urljoin, urlsplit
 
@@ -340,6 +340,17 @@ class Grabador:
         else:
             os.remove(self.ruta_parcial)
 
+PARAR = threading.Event()
+
+
+def escuchar_teclado():
+    """Permite parar escribiendo q + Enter (en el móvil no siempre hay tecla Ctrl)."""
+    for linea in sys.stdin:
+        if linea.strip().lower() in ("q", "parar", "salir", "stop"):
+            PARAR.set()
+            return
+        print("  (para parar, escribe solo la letra q y pulsa Enter)")
+
 
 def grabar(url, salida, por):
     sock, cab = conectar(url)
@@ -348,20 +359,21 @@ def grabar(url, salida, por):
     metaint = int(cab.get("icy-metaint", "0") or 0)
     nombre = cab.get("icy-name", url)
     print(f"Conectado a: {nombre}  ({tipo})")
-    print(f"Guardando en: {salida}   ·   Ctrl+C para parar\n")
+    print(f"Guardando en: {salida}\nPara parar: escribe q y pulsa Enter\n")
     if not metaint:
         sock.close()
         raise SystemExit("Esta emisora no envía títulos de canciones (sin icy-metaint); "
                          "no se puede separar por canciones.")
     grabador = Grabador(salida, por, extension)
     try:
-        while True:
+        while not PARAR.is_set():
             grabador.escribir(leer_exacto(sock, metaint))
             largo = leer_exacto(sock, 1)[0] * 16
             if largo:
                 titulo = leer_titulo(leer_exacto(sock, largo))
                 if titulo:
                     grabador.cambio(titulo)
+        raise KeyboardInterrupt  # se escribió q
     finally:
         # se cortó o se pulsó Ctrl+C: la canción en curso está incompleta
         grabador.cerrar(guardar=False)
@@ -396,6 +408,7 @@ def main():
         sys.exit(f"No puedo abrir {args.url}: {e}")
     if url != args.url:
         print(f"Emisión: {url}\n(la próxima vez puedes usar esta dirección directamente)\n")
+    threading.Thread(target=escuchar_teclado, daemon=True).start()
     while True:
         try:
             grabar(url, salida, args.by)
@@ -403,9 +416,11 @@ def main():
             print("\nParado. La canción que estaba a medias no se ha guardado.")
             return
         except (OSError, ConnectionError) as e:
-            print(f"\nConexión perdida ({e}). Reintento en 10 s… (Ctrl+C para salir)")
+            print(f"\nConexión perdida ({e}). Reintento en 10 s… (q + Enter para salir)")
             try:
-                time.sleep(10)
+                if PARAR.wait(10):
+                    print("\nParado.")
+                    return
             except KeyboardInterrupt:
                 print("\nParado.")
                 return
