@@ -167,12 +167,19 @@ def elegir(opciones):
     print("He encontrado varias emisiones:")
     for i, u in enumerate(opciones[:40], 1):
         print(f"  {i}. {u}")
+    return opciones[pedir_numero(min(40, len(opciones))) - 1]
+
+
+def pedir_numero(maximo):
+    """Pide un número de la lista; Enter vacío sale del programa."""
     while True:
-        r = input("Escribe el número de la que quieres grabar (Enter para salir): ").strip()
+        r = input(f"Escribe el número (1-{maximo}) y pulsa Enter (Enter solo para salir): ").strip()
         if not r:
-            raise SystemExit(0)
-        if r.isdigit() and 1 <= int(r) <= min(40, len(opciones)):
-            return opciones[int(r) - 1]
+            raise SystemExit("Salgo sin grabar.")
+        if r.isdigit() and 1 <= int(r) <= maximo:
+            return int(r)
+        print(f"  «{r}» no vale: escribe solo un número del 1 al {maximo}, "
+              "o pulsa Enter sin escribir nada para salir.")
 
 
 def resolver(url, profundidad=0):
@@ -228,7 +235,12 @@ def consultar_directorio(campo, texto):
 
 def buscar_emisora(texto):
     """Lista emisoras por estilo (etiqueta) o por nombre y deja elegir una."""
-    emisoras = consultar_directorio("tag", texto) or consultar_directorio("name", texto)
+    emisoras, vistas = [], set()
+    for e in consultar_directorio("name", texto) + consultar_directorio("tag", texto):
+        clave = e.get("stationuuid") or e.get("url_resolved") or e.get("url")
+        if clave not in vistas:
+            vistas.add(clave)
+            emisoras.append(e)
     emisoras = [e for e in emisoras if (e.get("url_resolved") or e.get("url"))
                 and not e.get("hls")
                 and not re.search(r"\.m3u8(\?|$)", e.get("url_resolved") or e.get("url"), re.I)
@@ -242,14 +254,9 @@ def buscar_emisora(texto):
                                        f"{e['bitrate']} kbps" if e.get("bitrate") else "",
                                        e.get("countrycode") or ""] if x)
         print(f"  {i}. {e.get('name', '').strip()}  ({datos})")
-    while True:
-        r = input("Escribe el número de la que quieres grabar (Enter para salir): ").strip()
-        if not r:
-            raise SystemExit(0)
-        if r.isdigit() and 1 <= int(r) <= len(emisoras):
-            e = emisoras[int(r) - 1]
-            print(f"\nElegida: {e.get('name', '').strip()}")
-            return e.get("url_resolved") or e["url"]
+    e = emisoras[pedir_numero(len(emisoras)) - 1]
+    print(f"\nElegida: {e.get('name', '').strip()}")
+    return e.get("url_resolved") or e["url"]
 
 
 def leer_titulo(meta):
