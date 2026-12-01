@@ -20,6 +20,15 @@ cp ~/storage/downloads/streamripper.py ~/streamripper/
 
 Abre `streamripper.py` y pon la dirección de tu emisora en `RADIO_URL = ""` (la misma que usa el programa del PC). También puedes pasarla al ejecutarlo.
 
+## Buscar una emisora por estilo (lo más fácil)
+
+```
+cd ~/streamripper
+python streamripper.py --buscar rnb
+```
+
+Sale una lista de emisoras de ese estilo (las más escuchadas primero). Escribe el número y empieza a grabar. Vale cualquier estilo o nombre: `soul`, `"hip hop"`, `salsa`, `rock`...
+
 ## Usar
 
 ```

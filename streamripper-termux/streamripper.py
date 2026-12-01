@@ -9,18 +9,21 @@ Uso:
     python streamripper.py URL                  # otra emisora (vale la página web de la radio)
     python streamripper.py -o ~/storage/shared/Music/Radio
     python streamripper.py --by date            # carpetas por fecha
+    python streamripper.py --buscar rnb         # buscar emisoras de un estilo y elegir
 Ctrl+C para parar (la canción a medias no se guarda).
 """
 
 import argparse
 import datetime as dt
+import json
 import os
 import re
 import socket
 import ssl
 import sys
 import time
-from urllib.parse import urljoin, urlsplit
+import urllib.request
+from urllib.parse import urlencode, urljoin, urlsplit
 
 # >>> Pon aquí la dirección de tu emisora (la misma que usa el programa del PC) <<<
 RADIO_URL = ""
@@ -203,6 +206,52 @@ def resolver(url, profundidad=0):
     return url
 
 
+DIRECTORIOS = ("all.api.radio-browser.info", "de1.api.radio-browser.info",
+               "at1.api.radio-browser.info")
+
+
+def consultar_directorio(campo, texto):
+    """Busca en Radio Browser (directorio libre de radios, sin clave)."""
+    q = urlencode({campo: texto, "hidebroken": "true", "order": "clickcount",
+                   "reverse": "true", "limit": 30})
+    ultimo_error = None
+    for servidor in DIRECTORIOS:
+        url = f"https://{servidor}/json/stations/search?{q}"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": AGENTE})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return json.load(r)
+        except (OSError, ValueError) as e:
+            ultimo_error = e
+    raise ConnectionError(f"no responde el directorio de radios ({ultimo_error})")
+
+
+def buscar_emisora(texto):
+    """Lista emisoras por estilo (etiqueta) o por nombre y deja elegir una."""
+    emisoras = consultar_directorio("tag", texto) or consultar_directorio("name", texto)
+    emisoras = [e for e in emisoras if (e.get("url_resolved") or e.get("url"))
+                and not e.get("hls")
+                and not re.search(r"\.m3u8(\?|$)", e.get("url_resolved") or e.get("url"), re.I)
+                and (e.get("codec") or "").upper() in ("MP3", "AAC", "AAC+", "")]
+    if not emisoras:
+        raise SystemExit(f"No he encontrado emisoras de «{texto}». Prueba otra palabra "
+                         "(por ejemplo: rnb, soul, hip hop, salsa, rock).")
+    print(f"Emisoras de «{texto}» (las más escuchadas primero):")
+    for i, e in enumerate(emisoras, 1):
+        datos = " · ".join(x for x in [(e.get("codec") or ""),
+                                       f"{e['bitrate']} kbps" if e.get("bitrate") else "",
+                                       e.get("countrycode") or ""] if x)
+        print(f"  {i}. {e.get('name', '').strip()}  ({datos})")
+    while True:
+        r = input("Escribe el número de la que quieres grabar (Enter para salir): ").strip()
+        if not r:
+            raise SystemExit(0)
+        if r.isdigit() and 1 <= int(r) <= len(emisoras):
+            e = emisoras[int(r) - 1]
+            print(f"\nElegida: {e.get('name', '').strip()}")
+            return e.get("url_resolved") or e["url"]
+
+
 def leer_titulo(meta):
     texto = meta.rstrip(b"\x00").decode("utf-8", errors="replace")
     m = re.search(r"StreamTitle='(.*?)';", texto)
@@ -318,12 +367,22 @@ def main():
     p.add_argument("-o", "--output", default=carpeta_por_defecto(), help="carpeta de destino")
     p.add_argument("--by", choices=["artist", "date"], default="artist",
                    help="ordenar en carpetas por artista (por defecto) o por fecha")
+    p.add_argument("--buscar", metavar="ESTILO",
+                   help="buscar emisoras por estilo o nombre (p. ej. rnb) y elegir una")
     args = p.parse_args()
+    if args.buscar:
+        try:
+            args.url = buscar_emisora(args.buscar)
+        except KeyboardInterrupt:
+            return
+        except ConnectionError as e:
+            sys.exit(f"No puedo buscar emisoras: {e}")
     if not args.url:
-        p.error("falta la dirección de la emisora: pásala como argumento o rellena RADIO_URL")
+        p.error("falta la emisora: usa --buscar ESTILO, pasa su dirección o rellena RADIO_URL")
     salida = os.path.abspath(os.path.expanduser(args.output))
     try:
-        url = resolver(args.url)
+        directa = args.buscar and not re.search(r"\.(pls|m3u8?)(\?|$)", args.url, re.I)
+        url = args.url if directa else resolver(args.url)
     except KeyboardInterrupt:
         return
     except (OSError, ConnectionError) as e:
