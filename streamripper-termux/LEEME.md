@@ -35,3 +35,21 @@ python streamripper.py
 Por defecto guarda en `Música/streamripper` (si diste el permiso con `termux-setup-storage`); si no, en `~/streamripper` dentro de Termux.
 
 Para que Android no corte la grabación con la pantalla apagada: `termux-wake-lock` antes de empezar (y `termux-wake-unlock` al terminar).
+
+# Discografías de Jamendo (`jamendo.py`)
+
+Descarga todos los álbumes de un artista de [Jamendo](https://www.jamendo.com) (música con licencia libre), cada uno en su carpeta: `Música/Jamendo/Artista/Año - Álbum/01 - Canción.mp3`.
+
+Antes de usarlo, crea gratis una clave en https://developer.jamendo.com (regístrate y crea una aplicación: te da un *client_id*). La primera vez el programa te la pide y la guarda.
+
+```
+cd ~/streamripper
+curl -LO https://raw.githubusercontent.com/taisom27/lsta/ccr-0441f677-wz1hyv/streamripper-termux/jamendo.py
+python jamendo.py "Nombre del artista"
+```
+
+- Solo ver los álbumes: `python jamendo.py "Nombre" --lista`
+- Más calidad: `--calidad flac` (también `ogg` o `mp3-baja`)
+- Otra carpeta: `-o ~/storage/shared/Music/Otra`
+- Si lo paras con Ctrl+C, al volver a ejecutarlo sigue donde lo dejó.
+- Las canciones cuyo artista no permite descargarlas se saltan y se avisa.
