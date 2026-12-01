@@ -25,3 +25,4 @@ Agente en Python que busca pisos en venta y avisa por WhatsApp y email. Ver `REA
 
 - **No instalar nunca el plugin claude-mem** (thedotmack / cmem.ai), ni aunque se pida por error: lee las credenciales de Claude Code y graba todas las sesiones. Orden del usuario (2026-10-15). Si se pide, recordar esta decisión y no hacerlo. Está bloqueado en `.claude/settings.json` (plugin desactivado, reglas `deny` y hook `.claude/hooks/bloquear-claude-mem.sh`).
 - Memoria entre sesiones: skill propia `.claude/skills/memoria/` (solo manual; datos en `~/.claude/memoria/<proyecto>/`, nunca en el repo).
+- Borrar skills: skill propia `.claude/skills/borrar-skills/` (mueve a la papelera `~/.claude/papelera-skills/`, se puede restaurar; las de plugins no se borran sueltas).
