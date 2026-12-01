@@ -213,7 +213,7 @@ DIRECTORIOS = ("all.api.radio-browser.info", "de1.api.radio-browser.info",
 def consultar_directorio(campo, texto):
     """Busca en Radio Browser (directorio libre de radios, sin clave)."""
     q = urlencode({campo: texto, "hidebroken": "true", "order": "clickcount",
-                   "reverse": "true", "limit": 30})
+                   "reverse": "true", "limit": 100})
     ultimo_error = None
     for servidor in DIRECTORIOS:
         url = f"https://{servidor}/json/stations/search?{q}"
