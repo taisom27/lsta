@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""Graba una radio por internet y guarda cada canción en su propio archivo.
+
+Pensado para Termux (Android), pero funciona en cualquier sistema con Python 3.
+Solo usa la biblioteca estándar; mutagen es opcional (para etiquetar los mp3).
+
+Uso:
+    python streamripper.py                      # usa la URL de RADIO_URL
+    python streamripper.py URL                  # otra emisora
+    python streamripper.py -o ~/storage/shared/Music/Radio
+    python streamripper.py --by date            # carpetas por fecha
+Ctrl+C para parar (la canción a medias no se guarda).
+"""
+
+import argparse
+import datetime as dt
+import os
+import re
+import socket
+import ssl
+import sys
+import time
+from urllib.parse import urljoin, urlsplit
+
+# >>> Pon aquí la dirección de tu emisora (la misma que usa el programa del PC) <<<
+RADIO_URL = ""
+
+AGENTE = "streamripper-termux/1.0"
+EXTENSIONES = {
+    "audio/mpeg": ".mp3",
+    "audio/mp3": ".mp3",
+    "audio/aac": ".aac",
+    "audio/aacp": ".aac",
+    "audio/x-aac": ".aac",
+    "audio/ogg": ".ogg",
+    "application/ogg": ".ogg",
+}
+
+
+def carpeta_por_defecto():
+    """Música del móvil si Termux tiene acceso; si no, la carpeta de Termux."""
+    compartida = os.path.expanduser("~/storage/shared/Music")
+    if os.path.isdir(compartida):
+        return os.path.join(compartida, "streamripper")
+    return os.path.expanduser("~/streamripper")
+
+
+def limpiar_nombre(texto):
+    texto = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", texto).strip(" .")
+    return texto[:120] or "Desconocido"
+
+
+def separar_titulo(titulo):
+    """'Artista - Canción' -> ('Artista', 'Canción')."""
+    if " - " in titulo:
+        artista, cancion = titulo.split(" - ", 1)
+        return artista.strip() or "Desconocido", cancion.strip() or "Sin título"
+    return "Desconocido", titulo.strip() or "Sin título"
+
+
+def leer_exacto(sock, n):
+    datos = bytearray()
+    while len(datos) < n:
+        trozo = sock.recv(n - len(datos))
+        if not trozo:
+            raise ConnectionError("la emisora cortó la conexión")
+        datos += trozo
+    return bytes(datos)
+
+
+def conectar(url, saltos=5):
+    """Abre el stream pidiendo metadatos ICY. Acepta respuestas 'ICY 200 OK'."""
+    for _ in range(saltos):
+        partes = urlsplit(url)
+        seguro = partes.scheme == "https"
+        puerto = partes.port or (443 if seguro else 80)
+        ruta = partes.path or "/"
+        if partes.query:
+            ruta += "?" + partes.query
+        sock = socket.create_connection((partes.hostname, puerto), timeout=30)
+        if seguro:
+            sock = ssl.create_default_context().wrap_socket(sock, server_hostname=partes.hostname)
+        peticion = (
+            f"GET {ruta} HTTP/1.0\r\nHost: {partes.hostname}\r\n"
+            f"User-Agent: {AGENTE}\r\nIcy-MetaData: 1\r\nAccept: */*\r\n\r\n"
+        )
+        sock.sendall(peticion.encode())
+
+        cabecera = bytearray()
+        while b"\r\n\r\n" not in cabecera and b"\n\n" not in cabecera:
+            byte = sock.recv(1)
+            if not byte:
+                raise ConnectionError("respuesta vacía de la emisora")
+            cabecera += byte
+            if len(cabecera) > 65536:
+                raise ConnectionError("cabecera demasiado larga")
+        lineas = cabecera.decode("latin-1").splitlines()
+        estado = lineas[0].split()
+        codigo = int(estado[1]) if len(estado) > 1 and estado[1].isdigit() else 0
+        cabeceras = {}
+        for linea in lineas[1:]:
+            if ":" in linea:
+                k, v = linea.split(":", 1)
+                cabeceras[k.strip().lower()] = v.strip()
+        if codigo in (301, 302, 303, 307, 308) and "location" in cabeceras:
+            sock.close()
+            url = urljoin(url, cabeceras["location"])
+            continue
+        if codigo != 200:
+            sock.close()
+            raise ConnectionError(f"la emisora respondió: {lineas[0]}")
+        return sock, cabeceras
+    raise ConnectionError("demasiadas redirecciones")
+
+
+def leer_titulo(meta):
+    texto = meta.rstrip(b"\x00").decode("utf-8", errors="replace")
+    m = re.search(r"StreamTitle='(.*?)';", texto)
+    return m.group(1).strip() if m else None
+
+
+def etiquetar(ruta, artista, cancion):
+    if not ruta.endswith(".mp3"):
+        return
+    try:
+        from mutagen.easyid3 import EasyID3
+        from mutagen.id3 import ID3NoHeaderError
+    except ImportError:
+        return
+    try:
+        try:
+            tags = EasyID3(ruta)
+        except ID3NoHeaderError:
+            tags = EasyID3()
+        tags["artist"] = artista
+        tags["title"] = cancion
+        tags.save(ruta)
+    except Exception as e:  # una etiqueta fallida no debe parar la grabación
+        print(f"  (no se pudo etiquetar: {e})")
+
+
+class Grabador:
+    def __init__(self, salida, por, extension):
+        self.salida = salida
+        self.por = por
+        self.extension = extension
+        self.titulo = None
+        self.archivo = None
+        self.ruta_parcial = None
+        self.completa = False  # la primera canción empieza a medias: no se guarda
+
+    def destino(self, titulo):
+        artista, cancion = separar_titulo(titulo)
+        if self.por == "date":
+            carpeta = os.path.join(self.salida, dt.date.today().isoformat())
+            nombre = f"{artista} - {cancion}"
+        else:
+            carpeta = os.path.join(self.salida, limpiar_nombre(artista))
+            nombre = cancion
+        os.makedirs(carpeta, exist_ok=True)
+        base = os.path.join(carpeta, limpiar_nombre(nombre))
+        ruta, n = base + self.extension, 2
+        while os.path.exists(ruta):
+            ruta, n = f"{base} ({n}){self.extension}", n + 1
+        return ruta, artista, cancion
+
+    def cambio(self, titulo):
+        if titulo == self.titulo:
+            return
+        self.cerrar(guardar=self.completa)
+        if self.titulo is not None:
+            self.completa = True
+        self.titulo = titulo
+        os.makedirs(self.salida, exist_ok=True)
+        self.ruta_parcial = os.path.join(self.salida, ".grabando" + self.extension + ".part")
+        self.archivo = open(self.ruta_parcial, "wb")
+        aviso = "" if self.completa else "  (empezada: no se guardará)"
+        print(f"♪ {titulo}{aviso}")
+
+    def escribir(self, datos):
+        if self.archivo:
+            self.archivo.write(datos)
+
+    def cerrar(self, guardar):
+        if not self.archivo:
+            return
+        self.archivo.close()
+        self.archivo = None
+        if guardar and self.titulo and os.path.getsize(self.ruta_parcial) > 0:
+            ruta, artista, cancion = self.destino(self.titulo)
+            os.replace(self.ruta_parcial, ruta)
+            etiquetar(ruta, artista, cancion)
+            print(f"  guardada: {ruta}")
+        else:
+            os.remove(self.ruta_parcial)
+
+
+def grabar(url, salida, por):
+    sock, cab = conectar(url)
+    tipo = cab.get("content-type", "audio/mpeg").split(";")[0].strip().lower()
+    extension = EXTENSIONES.get(tipo, ".mp3")
+    metaint = int(cab.get("icy-metaint", "0") or 0)
+    nombre = cab.get("icy-name", url)
+    print(f"Conectado a: {nombre}  ({tipo})")
+    print(f"Guardando en: {salida}   ·   Ctrl+C para parar\n")
+    if not metaint:
+        sock.close()
+        raise SystemExit("Esta emisora no envía títulos de canciones (sin icy-metaint); "
+                         "no se puede separar por canciones.")
+    grabador = Grabador(salida, por, extension)
+    try:
+        while True:
+            grabador.escribir(leer_exacto(sock, metaint))
+            largo = leer_exacto(sock, 1)[0] * 16
+            if largo:
+                titulo = leer_titulo(leer_exacto(sock, largo))
+                if titulo:
+                    grabador.cambio(titulo)
+    finally:
+        # se cortó o se pulsó Ctrl+C: la canción en curso está incompleta
+        grabador.cerrar(guardar=False)
+        sock.close()
+
+
+def main():
+    p = argparse.ArgumentParser(description="Graba una radio por internet canción a canción.")
+    p.add_argument("url", nargs="?", default=RADIO_URL, help="dirección del stream")
+    p.add_argument("-o", "--output", default=carpeta_por_defecto(), help="carpeta de destino")
+    p.add_argument("--by", choices=["artist", "date"], default="artist",
+                   help="ordenar en carpetas por artista (por defecto) o por fecha")
+    args = p.parse_args()
+    if not args.url:
+        p.error("falta la dirección de la emisora: pásala como argumento o rellena RADIO_URL")
+    salida = os.path.abspath(os.path.expanduser(args.output))
+    while True:
+        try:
+            grabar(args.url, salida, args.by)
+        except KeyboardInterrupt:
+            print("\nParado. La canción que estaba a medias no se ha guardado.")
+            return
+        except (OSError, ConnectionError) as e:
+            print(f"\nConexión perdida ({e}). Reintento en 10 s… (Ctrl+C para salir)")
+            try:
+                time.sleep(10)
+            except KeyboardInterrupt:
+                print("\nParado.")
+                return
+
+
+if __name__ == "__main__":
+    sys.exit(main())
