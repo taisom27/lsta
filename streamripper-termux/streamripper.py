@@ -6,7 +6,7 @@ Solo usa la biblioteca estándar; mutagen es opcional (para etiquetar los mp3).
 
 Uso:
     python streamripper.py                      # usa la URL de RADIO_URL
-    python streamripper.py URL                  # otra emisora
+    python streamripper.py URL                  # otra emisora (vale la página web de la radio)
     python streamripper.py -o ~/storage/shared/Music/Radio
     python streamripper.py --by date            # carpetas por fecha
 Ctrl+C para parar (la canción a medias no se guarda).
@@ -111,6 +111,91 @@ def conectar(url, saltos=5):
             raise ConnectionError(f"la emisora respondió: {lineas[0]}")
         return sock, cabeceras
     raise ConnectionError("demasiadas redirecciones")
+
+TIPOS_LISTA = ("audio/x-scpls", "audio/scpls", "audio/x-mpegurl", "audio/mpegurl")
+PISTAS_STREAM = re.compile(r"strm|stream|listen|icecast|shoutcast|\.pls|\.m3u|\.mp3|\.aac|:\d{4,5}/",
+                           re.I)
+NO_STREAM = re.compile(r"\.(png|jpe?g|gif|svg|webp|ico|css|js|json|woff2?|ttf)(\?|$)", re.I)
+
+
+def leer_cuerpo(sock, maximo=3_000_000):
+    datos = bytearray()
+    while len(datos) < maximo:
+        trozo = sock.recv(65536)
+        if not trozo:
+            break
+        datos += trozo
+    sock.close()
+    return bytes(datos).decode("utf-8", errors="replace")
+
+
+def urls_de_lista(texto):
+    """Direcciones dentro de un .pls o .m3u."""
+    urls = []
+    for linea in texto.splitlines():
+        linea = linea.strip()
+        if re.match(r"(?i)file\d+=", linea):
+            linea = linea.split("=", 1)[1].strip()
+        if linea.lower().startswith(("http://", "https://")):
+            urls.append(linea)
+    return urls
+
+
+def urls_de_pagina(texto, base):
+    """Posibles emisiones de radio dentro de una página web."""
+    texto = texto.replace("\\/", "/")
+    encontradas = re.findall(r"""https?://[^\s"'<>()\\]+""", texto)
+    encontradas += [urljoin(base, r) for r in re.findall(r"""(?:href|src)=["']([^"']+)""", texto)]
+    vistas, urls = set(), []
+    for u in encontradas:
+        u = u.rstrip(".,;")
+        if u in vistas or NO_STREAM.search(u) or not PISTAS_STREAM.search(u):
+            continue
+        vistas.add(u)
+        urls.append(u)
+    return urls
+
+
+def elegir(opciones):
+    if len(opciones) == 1:
+        return opciones[0]
+    print("He encontrado varias emisiones:")
+    for i, u in enumerate(opciones[:40], 1):
+        print(f"  {i}. {u}")
+    while True:
+        r = input("Escribe el número de la que quieres grabar (Enter para salir): ").strip()
+        if not r:
+            raise SystemExit(0)
+        if r.isdigit() and 1 <= int(r) <= min(40, len(opciones)):
+            return opciones[int(r) - 1]
+
+
+def resolver(url, profundidad=0):
+    """Convierte una página web o una lista .pls/.m3u en la dirección del audio."""
+    if profundidad > 3:
+        return url
+    if re.search(r"\.m3u8(\?|$)", url, re.I):
+        raise SystemExit("Esa dirección es HLS (.m3u8): este programa no puede separar "
+                         "canciones de ese tipo de emisión. Prueba otra de la lista.")
+    sock, cab = conectar(url)
+    tipo = cab.get("content-type", "").split(";")[0].strip().lower()
+    es_lista = tipo in TIPOS_LISTA or re.search(r"\.(pls|m3u)(\?|$)", url, re.I)
+    if es_lista:
+        opciones = urls_de_lista(leer_cuerpo(sock))
+        if not opciones:
+            raise SystemExit(f"La lista {url} no contiene ninguna dirección.")
+        return resolver(opciones[0], profundidad + 1)
+    if tipo.startswith("text/html"):
+        print("Es una página web: busco las emisiones que contiene…")
+        opciones = urls_de_pagina(leer_cuerpo(sock), url)
+        if not opciones:
+            raise SystemExit(
+                "No he encontrado ninguna emisión en esa página (puede que la cargue con\n"
+                "JavaScript). Abre la emisora en el navegador, busca un enlace tipo\n"
+                "'Listen', '.pls' o '.m3u', mantenlo pulsado, copia la dirección y pásamela.")
+        return resolver(elegir(opciones), profundidad + 1)
+    sock.close()
+    return url
 
 
 def leer_titulo(meta):
@@ -224,7 +309,7 @@ def grabar(url, salida, por):
 
 def main():
     p = argparse.ArgumentParser(description="Graba una radio por internet canción a canción.")
-    p.add_argument("url", nargs="?", default=RADIO_URL, help="dirección del stream")
+    p.add_argument("url", nargs="?", default=RADIO_URL, help="dirección de la emisión, de una lista .pls/.m3u o de la página de la radio")
     p.add_argument("-o", "--output", default=carpeta_por_defecto(), help="carpeta de destino")
     p.add_argument("--by", choices=["artist", "date"], default="artist",
                    help="ordenar en carpetas por artista (por defecto) o por fecha")
@@ -232,9 +317,17 @@ def main():
     if not args.url:
         p.error("falta la dirección de la emisora: pásala como argumento o rellena RADIO_URL")
     salida = os.path.abspath(os.path.expanduser(args.output))
+    try:
+        url = resolver(args.url)
+    except KeyboardInterrupt:
+        return
+    except (OSError, ConnectionError) as e:
+        sys.exit(f"No puedo abrir {args.url}: {e}")
+    if url != args.url:
+        print(f"Emisión: {url}\n(la próxima vez puedes usar esta dirección directamente)\n")
     while True:
         try:
-            grabar(args.url, salida, args.by)
+            grabar(url, salida, args.by)
         except KeyboardInterrupt:
             print("\nParado. La canción que estaba a medias no se ha guardado.")
             return
