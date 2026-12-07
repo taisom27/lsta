@@ -1,0 +1,13 @@
+.ranking { text-align: left; }
+.ranking .persona { margin-bottom: 18px; }
+.ranking .avatar {
+	width: 48px; height: 48px; border-radius: 50%;
+	border: 2px solid #fff; object-fit: cover; vertical-align: middle;
+}
+.ranking .nombre {
+	font-size: 52px; font-weight: 300; color: #fff;
+	margin-left: 8px; vertical-align: middle;
+}
+.ranking .rango {
+	font-size: 40px; color: #fff; margin-left: 60px; line-height: 1.1;
+}

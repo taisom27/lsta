@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Espejo inteligente casero</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@300;400;700&family=Roboto:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: taller casero, claro y práctico; precios honestos y marcados como aproximados.
+   IDEA: la propia pantalla del espejo — texto blanco fino sobre cristal oscuro, como MagicMirror².
+   PICTURE: despiece en capas (marco, espejo, máscara, monitor, Raspberry) que muestra cómo se monta.
+   COLOUR and TYPE: noche azul-grafito, blanco, madera de pino como acento; Roboto Condensed (la letra de MagicMirror²).
+   LAYOUT: despiece arriba a todo ancho, luego materiales, descargas, pasos y código. */
+:root{color-scheme:light dark;
+--bg:light-dark(#f4f2ee,#0d1117);--panel:light-dark(#ffffff,#161c26);--ink:light-dark(#14171c,#eef1f5);
+--soft:light-dark(#555c66,#a5adba);--line:light-dark(#d9d5cc,#2a3240);--wood:#c8954a;--acc:light-dark(#9a5a12,#e0a95a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Roboto,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Roboto Condensed",sans-serif;line-height:1.08;text-wrap:balance;margin:0 0 .4em}
+h1{font-size:clamp(32px,5vw,50px);font-weight:300}h2{font-size:clamp(26px,3.4vw,34px);font-weight:400}h3{font-size:20px}
+.band{padding:clamp(28px,4vw,60px) max(5vw,16px)}.in{max-width:1180px;margin:0 auto}
+.hero{background:#0b0f15;color:#eef1f5}.hero p{color:#b9c2cf;max-width:68ch}
+.fig{position:relative;margin-top:18px}.fig svg{width:100%;height:auto;display:block}
+nav.scroll{display:flex;gap:8px;padding:10px max(5vw,16px);background:var(--panel);border-bottom:1px solid var(--line);white-space:nowrap}
+nav a{color:var(--ink);text-decoration:none;padding:10px 14px;border-radius:22px;border:1px solid var(--line);font-size:15px}
+nav a:hover,nav a:focus-visible{border-color:var(--acc);outline:none}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5}}
+p.lead{font-size:17px;max-width:70ch}.note{font-size:14px;color:var(--soft)}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line)}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font:500 14px Roboto,sans-serif;color:var(--soft)}td.n{text-align:right;white-space:nowrap}
+tfoot td{font-weight:500}a{color:var(--acc)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px}
+.card h3{margin-bottom:6px}.card p{margin:.3em 0}
+ol.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+ol.steps>li{counter-increment:s;position:relative;padding:0 0 22px 64px}
+ol.steps>li::before{content:counter(s);position:absolute;left:0;top:-6px;font:300 44px/1 "Roboto Condensed",sans-serif;color:var(--acc)}
+pre{background:#0b0f15;color:#e6edf3;padding:14px 16px;border-radius:8px;font:14px/1.5 ui-monospace,Menlo,monospace;margin:8px 0 0}
+.code{position:relative}.copy{position:absolute;top:8px;right:8px;min-height:36px;padding:6px 12px;border-radius:6px;border:1px solid #3a4352;background:#1b2330;color:#e6edf3;font:14px Roboto,sans-serif;cursor:pointer}
+.copy:focus-visible{outline:2px solid var(--wood)}
+.warn{border-left:4px solid var(--wood);padding:10px 14px;background:var(--panel);margin:14px 0}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}ol.steps>li{padding-left:44px}ol.steps>li::before{font-size:32px}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head>
+<body>
+
+<header class="band hero"><div class="in">
+<h1>Espejo inteligente con Internet por unos 150&nbsp;€</h1>
+<p>Es el mismo sistema que el de la foto: un espejo semitransparente (espía) con un monitor detrás. Donde la pantalla está en negro solo ves tu reflejo; lo que se pinta en blanco atraviesa el espejo. El software es <strong>MagicMirror²</strong>, gratuito, sobre una Raspberry Pi conectada por wifi.</p>
+<div class="fig" role="img" aria-label="Despiece del espejo en cinco capas: marco de madera, espejo espía, máscara negra, monitor y Raspberry Pi">
+<svg viewBox="0 0 1000 520" xmlns="http://www.w3.org/2000/svg" font-family="Roboto Condensed, sans-serif">
+<defs>
+<linearGradient id="mir" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dfe6ee"/><stop offset=".45" stop-color="#8d99a8"/><stop offset=".55" stop-color="#b7c2cf"/><stop offset="1" stop-color="#5d6877"/></linearGradient>
+<linearGradient id="wood" x1="0" x2="1"><stop offset="0" stop-color="#d9a55a"/><stop offset="1" stop-color="#a8742f"/></linearGradient>
+<linearGradient id="glow" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".0"/><stop offset="1" stop-color="#fff" stop-opacity=".35"/></linearGradient>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e0a95a"/></marker>
+</defs>
+<!-- sombra del suelo -->
+<ellipse cx="500" cy="470" rx="440" ry="22" fill="#000" opacity=".45"/>
+<!-- 1 Marco -->
+<g transform="translate(70 70) skewY(-10)">
+<rect width="150" height="330" rx="4" fill="url(#wood)"/><rect x="16" y="16" width="118" height="298" fill="#0b0f15"/>
+<rect x="0" y="0" width="150" height="6" fill="#f0c27e" opacity=".7"/>
+</g>
+<!-- 2 Espejo -->
+<g transform="translate(250 70) skewY(-10)">
+<rect width="150" height="330" fill="url(#mir)"/><path d="M20 0L70 0L10 330L-40 330z" fill="#fff" opacity=".18" transform="translate(40 0)"/>
+<rect width="150" height="330" fill="none" stroke="#e9eef4" stroke-width="2"/>
+</g>
+<!-- 3 Máscara negra -->
+<g transform="translate(430 70) skewY(-10)">
+<rect width="150" height="330" fill="#1b1f26"/><rect x="18" y="40" width="114" height="230" fill="#0b0f15" stroke="#e0a95a" stroke-dasharray="5 4"/>
+</g>
+<!-- 4 Monitor -->
+<g transform="translate(610 70) skewY(-10)">
+<rect x="10" y="32" width="130" height="246" rx="5" fill="#2b313b"/><rect x="18" y="40" width="114" height="230" fill="#000"/>
+<g fill="#fff"><circle cx="34" cy="64" r="7" fill="none" stroke="#fff" stroke-width="2"/><rect x="46" y="58" width="44" height="10" rx="2"/><rect x="52" y="76" width="56" height="7" rx="2" opacity=".85"/>
+<circle cx="34" cy="104" r="7" fill="none" stroke="#fff" stroke-width="2"/><rect x="46" y="98" width="38" height="10" rx="2"/><rect x="52" y="116" width="56" height="7" rx="2" opacity=".85"/>
+<circle cx="34" cy="144" r="7" fill="none" stroke="#fff" stroke-width="2"/><rect x="46" y="138" width="34" height="10" rx="2"/><rect x="52" y="156" width="56" height="7" rx="2" opacity=".85"/></g>
+</g>
+<!-- 5 Raspberry + cables -->
+<g transform="translate(800 230) skewY(-10)">
+<rect width="90" height="62" rx="4" fill="#1f8f4a"/><rect x="8" y="8" width="22" height="22" fill="#2c2f33"/><rect x="40" y="10" width="40" height="8" fill="#d6c15a"/>
+<rect x="60" y="40" width="26" height="16" fill="#bfc6cf"/><circle cx="12" cy="52" r="4" fill="#d6c15a"/>
+</g>
+<path d="M845 300 C 845 380, 760 380, 720 330" stroke="#9aa4b1" stroke-width="5" fill="none"/>
+<path d="M880 300 C 900 400, 930 420, 960 430" stroke="#555" stroke-width="5" fill="none"/>
+<!-- flecha de luz -->
+<path d="M650 150 L 300 210" stroke="#e0a95a" stroke-width="3" stroke-dasharray="8 6" fill="none" marker-end="url(#ar)"/>
+<text x="470" y="128" fill="#e0a95a" font-size="17" text-anchor="middle" paint-order="stroke" stroke="#0b0f15" stroke-width="6">la luz del monitor atraviesa</text>
+<!-- etiquetas -->
+<g fill="#eef1f5" font-size="19" text-anchor="middle">
+<text x="145" y="440">1 · Marco</text><text x="325" y="440">2 · Espejo espía</text><text x="505" y="440">3 · Máscara negra</text>
+<text x="685" y="440">4 · Monitor</text><text x="860" y="210">5 · Raspberry Pi</text>
+</g>
+<g fill="#9aa4b1" font-size="15" text-anchor="middle">
+<text x="145" y="462">listones de pino</text><text x="325" y="462">cara reflectante delante</text><text x="505" y="462">cartón con ventana</text><text x="685" y="462">pegado al espejo</text>
+</g>
+<text x="40" y="40" fill="#9aa4b1" font-size="16">DELANTE (te ves aquí)</text><text x="960" y="40" fill="#9aa4b1" font-size="16" text-anchor="end">DETRÁS (pared)</text>
+</svg>
+</div>
+<p class="note" style="color:#8f99a8">Esquema de montaje en despiece: de delante (izquierda) a detrás (derecha). No está a escala.</p>
+</div></header>
+
+<nav class="scroll" aria-label="Secciones"><a href="#materiales">Materiales</a><a href="#descargas">Descargas</a><a href="#montaje">Montaje</a><a href="#software">Software</a><a href="#ranking">Lista como la foto</a><a href="#fuentes">Fuentes</a></nav>
+
+<section class="band" id="materiales"><div class="in">
+<h2>Materiales: barato pero bueno</h2>
+<p class="lead">La clave para ahorrar es el monitor y la Raspberry de segunda mano: en un espejo no importa que el monitor tenga marcas, porque va escondido.</p>
+<div class="warn"><strong>Precios aproximados, no verificados en tienda hoy.</strong> No he podido abrir las fichas de producto para comprobar el precio exacto del día; los rangos son orientativos. La Raspberry Pi subió de precio en octubre de 2026 (el modelo de 2&nbsp;GB pasó a 67,50&nbsp;$ según Notebookcheck).</div>
+<table class="stack">
+<thead><tr><th>Pieza</th><th>Qué comprar</th><th>Precio aprox.</th><th>Dónde</th></tr></thead>
+<tbody>
+<tr><td>Monitor</td><td>22–24", entrada HDMI, de segunda mano. Mejor panel IPS/VA y que se le pueda quitar el pie.</td><td class="n">30–50 €</td><td><a href="https://es.wallapop.com/">Wallapop</a> (busca «monitor 24 HDMI»)</td></tr>
+<tr><td>Ordenador</td><td>Raspberry Pi 3B+ usada (suficiente) o Pi 4 de 2&nbsp;GB nueva (va más holgada).</td><td class="n">30 € / 65–95 €</td><td><a href="https://www.pccomponentes.com/raspberry-pi-4-modelo-b-2gb">PcComponentes Pi 4 2GB</a> · <a href="https://www.kubii.com/es/">Kubii</a> · <a href="https://www.raspipc.es/">RaspiPC</a></td></tr>
+<tr><td>Espejo espía</td><td>Acrílico bidireccional de 3 mm (ligero, no se rompe) o cristal espía de 4 mm (refleja mejor, más caro y pesado). Pide la medida exacta del marco.</td><td class="n">30–60 €</td><td><a href="https://rerce.es/comprar-espejo-bidireccional/">Rerce</a> · cristalería de tu zona · <a href="https://www.amazon.es/s?k=espejo+bidireccional+acrilico">Amazon.es</a></td></tr>
+<tr><td>Tarjeta microSD</td><td>32 GB clase A1 (SanDisk, Samsung o Kingston).</td><td class="n">7–10 €</td><td><a href="https://www.amazon.es/s?k=microsd+32gb+a1">Amazon.es</a></td></tr>
+<tr><td>Fuente</td><td>Oficial de Raspberry (5 V 2,5 A micro-USB para la 3B+; 5 V 3 A USB-C para la Pi 4). Una mala fuente da cuelgues.</td><td class="n">8–12 €</td><td>Misma tienda que la Pi</td></tr>
+<tr><td>Cable</td><td>HDMI corto (Pi 3B+) o micro-HDMI a HDMI (Pi 4). Mejor en ángulo de 90°.</td><td class="n">5–8 €</td><td><a href="https://www.amazon.es/s?k=cable+micro+hdmi+hdmi+angulo">Amazon.es</a></td></tr>
+<tr><td>Marco</td><td>Listones de pino 20×40 mm, cola, tornillos, escuadras, pintura o barniz.</td><td class="n">15–25 €</td><td><a href="https://www.leroymerlin.es/">Leroy Merlin</a> o ferretería</td></tr>
+<tr><td>Varios</td><td>Cartulina negra, cinta americana negra, velcro adhesivo, regleta con 2 enchufes.</td><td class="n">8–12 €</td><td>Bazar / papelería</td></tr>
+</tbody>
+<tfoot><tr><td>Total</td><td>Con monitor y Pi 3B+ usados</td><td class="n">≈ 135–190 €</td><td></td></tr></tfoot>
+</table>
+<p class="note">Truco de ahorro extra: un portátil viejo o un televisor que ya tengas también sirven como pantalla. El espejo de vinilo pegado a un cristal es más barato pero se ve peor (burbujas y reflejo más débil); no lo recomiendo si quieres «buenos materiales».</p>
+<h3 style="margin-top:22px">Herramientas</h3>
+<p>Sierra de ingletes o caja de ingletes, taladro, destornillador, metro, escuadra, lija, guantes. Si no tienes sierra, muchas tiendas de bricolaje cortan los listones a medida.</p>
+</div></section>
+
+<section class="band" id="descargas" style="background:var(--panel)"><div class="in">
+<h2>Programas para descargar (gratis)</h2>
+<div class="grid">
+<div class="card"><h3>Raspberry Pi Imager</h3><p>Graba el sistema en la microSD desde Windows, Mac o Linux.</p><p><a href="https://www.raspberrypi.com/software/">raspberrypi.com/software</a></p></div>
+<div class="card"><h3>MagicMirror²</h3><p>El programa del espejo: hora, tiempo, calendario, noticias y miles de módulos.</p><p><a href="https://github.com/MagicMirrorOrg/MagicMirror">Código en GitHub</a> · <a href="https://docs.magicmirror.builders/">Documentación</a></p></div>
+<div class="card"><h3>Script de instalación automática</h3><p>Instala Node.js y MagicMirror² con un comando. Es de la comunidad, no del equipo oficial.</p><p><a href="https://github.com/sdetweil/MagicMirror_scripts">sdetweil/MagicMirror_scripts</a></p></div>
+<div class="card"><h3>Foro y módulos</h3><p>Dudas, ideas y la lista de módulos de terceros.</p><p><a href="https://forum.magicmirror.builders/">forum.magicmirror.builders</a></p></div>
+</div>
+</div></section>
+
+<section class="band" id="montaje"><div class="in">
+<h2>Montaje del espejo</h2>
+<ol class="steps">
+<li><h3>Mide el monitor</h3><p>Quita el pie. Apunta ancho, alto y grosor del monitor y el tamaño de la zona visible de pantalla. El espejo debe ser igual o algo mayor que el monitor (por ejemplo, 60×40 cm para uno de 24").</p></li>
+<li><h3>Construye el marco</h3><p>Haz un rectángulo con los listones de canto, cortados a 45°, encolados y atornillados con escuadras. Por dentro deja un rebaje o unos listoncillos de 1 cm para que el espejo apoye por delante. La profundidad debe cubrir monitor + Raspberry (unos 6–8 cm). Lija y pinta.</p></li>
+<li><h3>Coloca el espejo</h3><p>Retira el plástico protector solo al final y con las manos limpias. La cara más reflectante va <strong>hacia fuera</strong> (normalmente la del film que indica «front»). Fíjalo con puntos de silicona en los bordes.</p></li>
+<li><h3>Pon la máscara negra</h3><p>Pega cartulina negra en la parte de atrás del espejo dejando una ventana del tamaño exacto de la pantalla. Así todo el espejo refleja igual y no se ve el marco del monitor.</p></li>
+<li><h3>Monta el monitor</h3><p>Apóyalo pegado al espejo, centrado en la ventana, y sujétalo con dos listones atornillados al marco o con escuadras. Cuanto más pegado, más nítido.</p></li>
+<li><h3>Raspberry y cables</h3><p>Pega la Raspberry con velcro detrás del monitor, conecta HDMI y fuente. Usa una regleta para sacar un solo cable a la pared. Haz 3–4 agujeros de 2 cm arriba y abajo del marco para ventilar.</p></li>
+<li><h3>Cuélgalo</h3><p>Con dos cáncamos y cable de acero, o con un soporte VESA si el monitor lo tiene. Pon el espejo en un sitio con buena luz delante y oscuridad detrás: así se lee mejor el texto.</p></li>
+</ol>
+</div></section>
+
+<section class="band" id="software" style="background:var(--panel)"><div class="in">
+<h2>Instalar el software</h2>
+<ol class="steps">
+<li><h3>Graba la tarjeta</h3><p>En Raspberry Pi Imager elige tu modelo, «Raspberry Pi OS (64-bit)» con escritorio y la microSD. En la configuración pon nombre de usuario, contraseña, tu wifi y activa SSH.</p></li>
+<li><h3>Arranca y actualiza</h3><p>Mete la tarjeta, conecta monitor y teclado y abre un terminal:</p><div class="code"><button class="copy" type="button">Copiar</button><pre>sudo apt update &amp;&amp; sudo apt full-upgrade -y</pre></div></li>
+<li><h3>Instala MagicMirror² (opción fácil)</h3><p>El script de la comunidad instala Node.js, MagicMirror² y te ofrece arranque automático con pm2. Responde «y» a las preguntas.</p><div class="code"><button class="copy" type="button">Copiar</button><pre>bash -c "$(curl -sL https://raw.githubusercontent.com/sdetweil/MagicMirror_scripts/master/raspberry.sh)"</pre></div></li>
+<li><h3>O instálalo a mano</h3><p>Necesitas Node.js 22 o superior (las versiones recientes piden 22.22 o 24.15+; si da error EBADENGINE, sube de versión). La instalación tarda de 10 a 25 minutos con poca salida en pantalla: no la cortes.</p><div class="code"><button class="copy" type="button">Copiar</button><pre>curl -fsSL https://deb.nodesource.com/setup_24.x | sudo -E bash -
+sudo apt install -y nodejs git
+git clone https://github.com/MagicMirrorOrg/MagicMirror
+cd MagicMirror
+node --run install-mm
+cp config/config.js.sample config/config.js
+node --run start</pre></div></li>
+<li><h3>Gira la pantalla a vertical</h3><p>Como en la foto, el espejo va de pie: en el escritorio de Raspberry Pi OS ve a Menú → Preferencias → Configuración de pantalla → clic derecho en la pantalla → Orientación → 90° (o 270°).</p></li>
+<li><h3>Configura</h3><p>Edita <code>~/MagicMirror/config/config.js</code>: idioma <code>language: "es"</code>, módulos de reloj, tiempo (necesita clave gratuita de un servicio meteorológico), calendario y noticias. Reinicia con <code>pm2 restart MagicMirror</code> si usaste el script.</p></li>
+</ol>
+<p class="note">No pude abrir la página oficial de instalación desde aquí para comprobar los comandos de hoy; los he contrastado con el foro oficial. Si algo falla, sigue la <a href="https://docs.magicmirror.builders/getting-started/installation.html">guía oficial</a>.</p>
+</div></section>
+
+<section class="band" id="ranking"><div class="in">
+<h2>La lista de la foto: foto, nombre y puesto</h2>
+<p class="lead">Lo de la imagen (círculo con foto, «Eric», «Rank #65»…) no es un módulo estándar que yo conozca, así que te dejo uno sencillo hecho a medida, <strong>MMM-Ranking</strong>. Crea la carpeta <code>~/MagicMirror/modules/MMM-Ranking/</code> con estos dos archivos y una carpeta <code>fotos/</code> con las imágenes.</p>
+<h3>MMM-Ranking.js</h3>
+<div class="code"><button class="copy" type="button">Copiar</button><pre>Module.register("MMM-Ranking", {
+  defaults: { personas: [] },
+  getStyles() { return ["MMM-Ranking.css"]; },
+  getDom() {
+    const caja = document.createElement("div");
+    caja.className = "ranking";
+    for (const p of this.config.personas) {
+      const fila = document.createElement("div");
+      fila.className = "persona";
+      const foto = document.createElement("img");
+      foto.className = "avatar";
+      foto.src = p.foto;
+      const nombre = document.createElement("span");
+      nombre.className = "nombre";
+      nombre.textContent = p.nombre;
+      const rango = document.createElement("div");
+      rango.className = "rango";
+      rango.textContent = `Rank #${p.rango}`;
+      fila.append(foto, nombre, rango);
+      caja.appendChild(fila);
+    }
+    return caja;
+  }
+});</pre></div>
+<h3 style="margin-top:18px">MMM-Ranking.css</h3>
+<div class="code"><button class="copy" type="button">Copiar</button><pre>.ranking { text-align: left; }
+.ranking .persona { margin-bottom: 18px; }
+.ranking .avatar { width: 48px; height: 48px; border-radius: 50%;
+  border: 2px solid #fff; object-fit: cover; vertical-align: middle; }
+.ranking .nombre { font-size: 52px; font-weight: 300; color: #fff;
+  margin-left: 8px; vertical-align: middle; }
+.ranking .rango { font-size: 40px; color: #fff; margin-left: 60px; line-height: 1.1; }</pre></div>
+<h3 style="margin-top:18px">En config.js, dentro de <code>modules: [ … ]</code></h3>
+<div class="code"><button class="copy" type="button">Copiar</button><pre>{
+  module: "MMM-Ranking",
+  position: "top_center",
+  config: {
+    personas: [
+      { nombre: "Eric",  rango: 65, foto: "modules/MMM-Ranking/fotos/eric.jpg" },
+      { nombre: "Jeff",  rango: 66, foto: "modules/MMM-Ranking/fotos/jeff.jpg" },
+      { nombre: "Will",  rango: 67, foto: "modules/MMM-Ranking/fotos/will.jpg" },
+      { nombre: "Jesse", rango: 68, foto: "modules/MMM-Ranking/fotos/jesse.jpg" },
+      { nombre: "Mike",  rango: 69, foto: "modules/MMM-Ranking/fotos/mike.jpg" }
+    ]
+  }
+},</pre></div>
+<p class="note">Los nombres y puestos son los de tu foto, como ejemplo. Cámbialos por los tuyos.</p>
+</div></section>
+
+<section class="band" id="fuentes" style="background:var(--panel)"><div class="in">
+<h2>Consejos y fuentes</h2>
+<div class="grid">
+<div class="card"><h3>Para que se vea bien</h3><p>Fondo siempre negro puro, texto blanco y grande, brillo del monitor al máximo. La habitación más iluminada que el interior del marco.</p></div>
+<div class="card"><h3>Seguridad</h3><p>Deja ventilación, no tapes la fuente y no lo pongas en el baño (humedad). Un espejo de cristal de 60×40 cm pesa varios kilos: usa tacos adecuados.</p></div>
+<div class="card"><h3>¿Pi Zero 2 W?</h3><p>En el foro hay quien la usa con MagicMirror², pero las opiniones son mixtas; la 3B+ o la Pi 4 son más fiables.</p></div>
+</div>
+<p class="note" style="margin-top:18px">Fuentes consultadas: <a href="https://docs.magicmirror.builders/getting-started/installation.html">docs.magicmirror.builders</a>, <a href="https://github.com/sdetweil/MagicMirror_scripts">MagicMirror_scripts</a>, <a href="https://forum.magicmirror.builders/topic/15808/running-on-pi-zero-2-w/20?page=1">foro: Pi Zero 2 W</a>, <a href="https://forum.magicmirror.builders/post/131545">foro: versión de Node</a>, <a href="https://www.notebookcheck.org/Raspberry-Pi-anuncia-nuevas-subidas-de-precio-para-los-modelos-de-2-GB-de-Pi-4-y-Pi-5.1413558.0.html">Notebookcheck: subida de precio</a>, <a href="https://www.pccomponentes.com/raspberry-pi-4-modelo-b-2gb">PcComponentes</a>, <a href="https://rerce.es/comprar-espejo-bidireccional/">Rerce</a>, <a href="https://www.geeknetic.es/Noticia/40330/Ni-las-placas-Raspberry-Pi-se-salvan-por-que-los-modelos-de-2-GB-suben-de-precio-hasta-los-77-50-dolares.html">Geeknetic</a>.</p>
+</div></section>
+
+<script>{
+for(const b of document.querySelectorAll('.copy')){
+  b.addEventListener('click',async()=>{
+    const t=b.nextElementSibling.textContent;
+    try{await navigator.clipboard.writeText(t);b.textContent='Copiado';}catch(e){b.textContent='Selecciona y copia';}
+    setTimeout(()=>{b.textContent='Copiar'},1800);
+  });
+}
+}</script>
+</body>
+</html>
